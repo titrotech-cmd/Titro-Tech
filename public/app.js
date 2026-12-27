@@ -31,8 +31,41 @@ window.addEventListener('scroll',()=>{
 $('#menu').onclick=()=>{const open=$('#links').classList.toggle('open');$('#menu').setAttribute('aria-expanded',open);document.body.classList.toggle('menu-open',open)};
 $('#links').onclick=()=>{$('#links').classList.remove('open');$('#menu').setAttribute('aria-expanded','false');document.body.classList.remove('menu-open')};
 const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}),d=await r.json();if(!r.ok)throw Error(d.error||'Could not send');return d};
+const addReviewCard=(name,text,rating,pending=false)=>{
+ const a=document.createElement('blockquote');
+ a.className=pending?'pending-review':'';
+ const header=document.createElement('div');
+ header.className='review-client';
+ const avatar=document.createElement('span');
+ avatar.className='review-avatar';
+ avatar.setAttribute('aria-hidden','true');
+ avatar.textContent=(name||'Client').trim().charAt(0).toUpperCase();
+ const identity=document.createElement('div');
+ const title=document.createElement('strong');
+ title.textContent=`${name||'Verified client'} · ${rating||'5'}/5`;
+ const status=document.createElement('span');
+ status.textContent=pending?'Pending admin approval':'Verified client';
+ identity.append(title,status);
+ header.append(avatar,identity);
+ const reviewText=document.createElement('p');
+ reviewText.textContent=`“${text||''}”`;
+ a.append(header,reviewText);
+ $('#reviews').prepend(a);
+};
+
 for(const f of [$('#cf'),$('#rf')])f.onsubmit=async e=>{e.preventDefault();const o=f.querySelector('output');if(DEMO){o.textContent='Demo only: nothing was saved.';return}
- try{await post(f.dataset.url,Object.fromEntries(new FormData(f)));f.reset();o.textContent='Sent. Thank you!'}catch(x){o.textContent=x.message}};
+ try{
+  const formData=new FormData(f);
+  const data=Object.fromEntries(formData);
+  const result=await post(f.dataset.url,data);
+  f.reset();
+  if(f.id==='cf'&&result.id){
+   o.innerHTML=`Sent. Thank you! <a class="download-inquiry" href="/api/inquiries/${encodeURIComponent(result.id)}/pdf" download>Download inquiry PDF <span>↓</span></a>`;
+  }else{
+   addReviewCard(data.name,data.text,Number(data.rating),true);
+   o.textContent='Review submitted. It will appear publicly after approval.';
+  }
+ }catch(x){o.textContent=x.message}};
 $('#fab').onclick=()=>{$('#chat').hidden=!$('#chat').hidden;$('#chat').querySelector('input').focus()};
 $('#chat-close').onclick=()=>{$('#chat').hidden=true};
 const say=(t,user=false)=>{const p=document.createElement('p');p.textContent=t;p.className=user?'user-message':'bot-message';$('#log').append(p);p.scrollIntoView({block:'nearest'})};
@@ -75,4 +108,17 @@ if(!DEMO)fetch('/api/public').then(r=>r.ok?r.json():Promise.reject()).then(d=>{c
    const description=document.createElement('p');description.textContent=x.description||'';
    const tags=document.createElement('div');tags.className='project-tags';if(x.tech){const tag=document.createElement('span');tag.textContent=x.tech;tags.append(tag)}
    info.append(label,title,description,tags);a.append(info);return a
- });fill('#reviews',d.reviews,x=>{const a=document.createElement('blockquote');const rating=x.rating?` · ${x.rating}/5`:'';a.innerHTML=`<div class="review-client"><img src="wildmine-studio.jpeg" alt="${x.name||'Client'}"><div><strong>${x.name||'Verified client'}${rating}</strong><span>Verified client</span></div></div><p>“${x.text||''}”</p>`;return a})}).catch(()=>{});
+ });
+ if(d.reviews.length){
+  $('#reviews').replaceChildren(...d.reviews.map(x=>{
+   const a=document.createElement('blockquote');
+   const header=document.createElement('div');header.className='review-client';
+   const avatar=document.createElement('span');avatar.className='review-avatar';avatar.setAttribute('aria-hidden','true');avatar.textContent=(x.name||'Client').trim().charAt(0).toUpperCase();
+   const identity=document.createElement('div');
+   const title=document.createElement('strong');title.textContent=`${x.name||'Verified client'} · ${x.rating||5}/5`;
+   const status=document.createElement('span');status.textContent='Verified client';
+   identity.append(title,status);header.append(avatar,identity);
+   const text=document.createElement('p');text.textContent=`“${x.text||''}”`;a.append(header,text);return a
+  }));
+ }
+}).catch(()=>{});

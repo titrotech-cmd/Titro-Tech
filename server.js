@@ -65,7 +65,89 @@ app.get('/api/public',h(async(q,r)=>{
 app.post('/api/inquiries',limit(5),h(async(q,r)=>{
  const data=pick(q.body,['name','email','phone','service','budget','description']);
  if(!data.name||!data.email||!data.phone||!data.description)return r.status(400).json({error:'Name, email, phone and project description are required'});
- await M.inquiries.create(data);r.status(201).json({ok:true})}));
+ const inquiry=await M.inquiries.create(data);
+ r.status(201).json({ok:true,id:inquiry.id})}));
+app.get('/api/inquiries/:id/pdf',h(async(q,r)=>{
+ const d=await M.inquiries.findById(q.params.id);
+ if(!d)return r.sendStatus(404);
+ r.type('pdf').attachment('TitroTech-Inquiry.pdf');
+ inquiryPdf(d,r)}));
+function inquiryPdf(d,out){
+ const p=new PDF({size:'A4',margins:{top:116,right:50,bottom:76,left:50},bufferPages:true});
+ p.pipe(out);
+ p.info.Title='TitroTech Project Inquiry';
+ p.info.Author='TitroTech';
+ const pageWidth=p.page.width,left=50,right=pageWidth-50,contentWidth=right-left;
+ const purple='#6658dc',coral='#ee8061',ink='#20243a',muted='#687087',line='#e8e8f0',soft='#f7f6fc';
+ const drawContinuation=()=>{
+  p.save().rect(0,0,pageWidth,70).fill(purple);
+  p.fillColor('#fff').font('Helvetica-Bold').fontSize(16).text('TitroTech',left,25,{lineBreak:false});
+  p.fillColor('#e6e2ff').font('Helvetica').fontSize(9).text('PROJECT INQUIRY',right-100,30,{width:100,align:'right',lineBreak:false});
+  p.restore();p.y=p.page.margins.top;
+ };
+ p.on('pageAdded',drawContinuation);
+ p.save().rect(0,0,pageWidth,112).fill(purple);
+ p.circle(left+15,38,15).fill(coral);
+ p.fillColor('#fff').font('Helvetica-Bold').fontSize(14).text('T',left+10,29,{lineBreak:false});
+ p.fillColor('#fff').font('Helvetica-Bold').fontSize(23).text('TitroTech',left+40,26,{lineBreak:false});
+ p.fillColor('#e9e6ff').font('Helvetica').fontSize(9).text('WEBSITES  ·  APPS  ·  CUSTOM SOFTWARE',left+41,57,{lineBreak:false});
+ p.fillColor('#e9e6ff').font('Helvetica-Bold').fontSize(9).text('PROJECT INQUIRY',right-115,34,{width:115,align:'right',lineBreak:false});
+ p.restore();
+ p.fillColor(ink).font('Helvetica-Bold').fontSize(22).text('Inquiry received',left,132,{lineBreak:false});
+ p.fillColor(muted).font('Helvetica').fontSize(10).text('A summary of the project details you shared with TitroTech.',left,161,{lineBreak:false});
+ const submitted=d.createdAt?new Date(d.createdAt).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):'';
+ p.fillColor(muted).font('Helvetica').fontSize(8).text(`REFERENCE  ${String(d._id||'').toUpperCase()}     ·     SUBMITTED  ${submitted}`,left,176,{width:contentWidth,lineBreak:false});
+ let y=190;
+ const gap=14,colWidth=(contentWidth-gap)/2;
+ const fields=[
+  ['CLIENT NAME',d.name],['EMAIL ADDRESS',d.email],
+  ['PHONE NUMBER',d.phone],['SERVICE',d.service],
+  ['ESTIMATED BUDGET',d.budget||'Not provided'],['STATUS',(d.status||'new').toUpperCase()]
+ ];
+ for(let row=0;row<3;row++){
+  const pair=fields.slice(row*2,row*2+2);
+  const heights=pair.map(([,value])=>{
+   p.font('Helvetica').fontSize(11);
+   return Math.max(43,p.heightOfString(String(value||'-'),{width:colWidth-28})+27)
+  });
+  const rowHeight=Math.max(...heights);
+  p.roundedRect(left,y,contentWidth,rowHeight,8).fillAndStroke(soft,line);
+  pair.forEach(([label,value],index)=>{
+   const x=left+index*(colWidth+gap);
+   if(index)p.moveTo(x-gap/2,y+10).lineTo(x-gap/2,y+rowHeight-10).lineWidth(.7).strokeColor(line).stroke();
+   p.fillColor(muted).font('Helvetica-Bold').fontSize(8).text(label,x+14,y+10,{width:colWidth-28,lineBreak:false});
+   p.fillColor(ink).font('Helvetica').fontSize(11).text(String(value||'-'),x+14,y+24,{width:colWidth-28,lineGap:2});
+  });
+  y+=rowHeight+9;
+ }
+ y+=12;
+ p.fillColor(ink).font('Helvetica-Bold').fontSize(14).text('Project description',left,y,{lineBreak:false});
+ y+=25;
+ const description=String(d.description||'-');
+ p.font('Helvetica').fontSize(11);
+ let descriptionHeight=p.heightOfString(description,{width:contentWidth-32,lineGap:4});
+ if(y+descriptionHeight+32>p.page.height-p.page.margins.bottom){
+  p.addPage();y=p.y;
+  p.fillColor(ink).font('Helvetica-Bold').fontSize(14).text('Project description',left,y,{lineBreak:false});
+  y+=25;
+  descriptionHeight=p.heightOfString(description,{width:contentWidth-32,lineGap:4});
+ }
+ const cardHeight=descriptionHeight+20;
+ p.roundedRect(left,y,contentWidth,cardHeight,8).fillAndStroke('#fff',line);
+ p.rect(left,y+8,3,cardHeight-16).fill(coral);
+ p.fillColor('#41465c').font('Helvetica').fontSize(11).text(description,left+16,y+10,{width:contentWidth-32,lineGap:4});
+ const range=p.bufferedPageRange();
+ for(let i=range.start;i<range.start+range.count;i++){
+  p.switchToPage(i);
+  const footerY=p.page.height-52;
+  const bottomMargin=p.page.margins.bottom;
+  p.page.margins.bottom=0;
+  p.moveTo(left,footerY).lineTo(right,footerY).lineWidth(.7).strokeColor(line).stroke();
+  p.fillColor(muted).font('Helvetica').fontSize(8).text('TitroTech  ·  titrotech@gmail.com  ·  +91 76997 26746',left,footerY+12,{lineBreak:false});
+  p.fillColor(muted).fontSize(8).text(`${i-range.start+1} / ${range.count}`,right-40,footerY+12,{width:40,align:'right',lineBreak:false});
+  p.page.margins.bottom=bottomMargin;
+ }
+ p.end()}
 app.post('/api/reviews',limit(3),h(async(q,r)=>{
  const data={...pick(q.body,['name','text']),rating:Number(q.body.rating),approved:false};
  if(!data.name||!data.text||!Number.isInteger(data.rating)||data.rating<1||data.rating>5)return r.status(400).json({error:'Name, review and a rating from 1 to 5 are required'});
@@ -118,7 +200,7 @@ adm.post('/:type',model,h(async(q,r)=>{const d=await q.M.create(q.body);await lo
 adm.put('/:type/:id',model,h(async(q,r)=>{const d=await q.M.findById(q.params.id);if(!d)return r.sendStatus(404);d.set(q.body);await d.save();await log(q,'edit '+q.params.type,d.id);r.json(d)}));
 adm.delete('/:type/:id',model,h(async(q,r)=>{await q.M.findByIdAndDelete(q.params.id);await log(q,'delete '+q.params.type,q.params.id);r.json({ok:true})}));
 app.use((e,q,r,n)=>{console.error(e.message);const bad=['ValidationError','CastError'].includes(e.name)||e.status<500;r.status(bad?400:500).json({error:bad?'Check the details and try again':'Server error'})});
-module.exports={app,pdf,localChat,redactUnrequestedContact};
+module.exports={app,pdf,inquiryPdf,localChat,redactUnrequestedContact};
 if(require.main===module){
  const start=()=>app.listen(PORT,()=>console.log(`TitroTech running at http://localhost:${PORT}`));
  if(!MONGO_URI){
